@@ -162,6 +162,7 @@ function PdfPage({ document, pageNumber, zoom, placements, signatureData, imageA
             <canvas ref={canvasRef} aria-label={'PDF page ' + pageNumber + ' preview'} />
             {placements.map((item) => <SignaturePlacement key={item.id} placement={item} pageAspectRatio={base ? base.width / base.height : aspectRatio}
               imageAspectRatio={imageAspectRatio} signatureData={signatureData} onChange={onChangePlacement} onRemove={onRemovePlacement} />)}
+            {pageError && <div className="page-render-error" role="alert">Page preview error: {pageError}</div>}
           </> : <div className="page-render-placeholder" role="status" aria-live="polite">
             {pageError ? <><strong>Page {pageNumber} unavailable</strong><span>{pageError}</span></> : <span>{nearViewport ? 'Loading page…' : 'Page preview loads as you scroll'}</span>}
           </div>}
@@ -227,7 +228,7 @@ function App() {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
-    setError(''); setBusy(true); setMessage('Opening and rendering your PDF…')
+    setError(''); setBusy(true); setMessage('Opening your PDF and preparing its page list…')
     setPlacements([]); setPageCount(0); setPageAspectRatios({}); setPdfDocument(null)
     try {
       if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) throw new Error('Please choose a PDF file.')
