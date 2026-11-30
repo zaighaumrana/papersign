@@ -382,8 +382,8 @@ function App() {
   }
 
   const exportSignedPdf = async () => {
-    if (!pdfBytes || !signatureData || !placements.length) {
-      setError('Draw a signature and add it to at least one page before exporting.')
+    if (!pdfBytes || !placements.length || placements.some((item) => !item.signatureData || item.imageAspectRatio <= 0 || item.width <= 0)) {
+      setError('Add at least one valid signature placement before exporting.')
       return
     }
     setBusy(true); setError(''); setMessage('Preparing your signed PDF…')
