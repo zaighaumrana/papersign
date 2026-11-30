@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ChangeEvent, PointerEvent as ReactPointerEvent } from 'react'
+import type { ChangeEvent, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { CheckCircle2, Download, FileSignature, FileText, LockKeyhole, Minus, PenLine, Plus, ShieldCheck, Trash2, Upload, ZoomIn, ZoomOut } from 'lucide-react'
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import { pdfTaskQueue } from './lib/task-queue'
@@ -25,7 +25,7 @@ function formatFileSize(bytes: number) {
 function SignaturePlacement({ placement, pageAspectRatio, imageAspectRatio, signatureData, peers, selected, onSelect, onChange, onRemove }: {
   placement: Placement; pageAspectRatio: number; imageAspectRatio: number; signatureData: string
   peers: Placement[]; selected: boolean
-  onSelect: (id: string) => void; onChange: (next: Placement) => void; onRemove: (id: string) => void
+  onSelect: (id: string | null) => void; onChange: (next: Placement) => void; onRemove: (id: string) => void
 }) {
   const [drag, setDrag] = useState<DragState | null>(null)
   const [guides, setGuides] = useState<{ x?: number; y?: number }>({})
@@ -37,14 +37,13 @@ function SignaturePlacement({ placement, pageAspectRatio, imageAspectRatio, sign
     const candidate = state.mode === 'resize'
       ? { ...state.startPlacement, width: state.startPlacement.width + dx }
       : { ...state.startPlacement, x: state.startPlacement.x + dx, y: state.startPlacement.y + dy }
-    const result = snapPlacement(candidate, pageAspectRatio, imageAspectRatio, peers)
+    const result = snapPlacement(candidate, pageAspectRatio, imageAspectRatio, peers, 0.008, event.altKey)
     setGuides(result.guides)
     onChange({ ...result.placement, id: placement.id, pageIndex: placement.pageIndex })
   }
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return
-    event.preventDefault()
     event.stopPropagation()
     onSelect(placement.id)
     const pageRect = event.currentTarget.parentElement?.getBoundingClientRect()
@@ -73,7 +72,8 @@ function SignaturePlacement({ placement, pageAspectRatio, imageAspectRatio, sign
     setGuides({})
   }
 
-  const handlePlacementKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+  const handlePlacementKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape') { event.preventDefault(); onSelect(null); event.currentTarget.blur(); setGuides({}); return }
     if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return
     event.preventDefault()
     onSelect(placement.id)
@@ -81,12 +81,12 @@ function SignaturePlacement({ placement, pageAspectRatio, imageAspectRatio, sign
       placement, event.key as 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight',
       pageAspectRatio, imageAspectRatio, event.shiftKey,
     )
-    const result = snapPlacement(next, pageAspectRatio, imageAspectRatio, peers)
+    const result = snapPlacement(next, pageAspectRatio, imageAspectRatio, peers, 0.008, event.altKey)
     setGuides(result.guides)
     onChange({ ...result.placement, id: placement.id, pageIndex: placement.pageIndex })
   }
 
-  const handleResizeKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+  const handleResizeKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (!['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'].includes(event.key)) return
     event.preventDefault()
     event.stopPropagation()
@@ -104,7 +104,7 @@ function SignaturePlacement({ placement, pageAspectRatio, imageAspectRatio, sign
         className={'signature-placement' + (drag?.dragging ? ' is-dragging' : '') + (selected ? ' is-selected' : '')}
         style={{ left: placement.x * 100 + '%', top: placement.y * 100 + '%', width: placement.width * 100 + '%' }}
         onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={finishPointer} onPointerCancel={finishPointer}
-        onLostPointerCapture={() => { setDrag(null); setGuides({}) }}
+        onLostPointerCapture={() => { setDrag(null); setGuides({}) }} onBlur={() => setGuides({})}
         onKeyDown={handlePlacementKeyDown}
         tabIndex={0} role="group" aria-label={'Signature placement on page ' + (placement.pageIndex + 1) + (selected ? ', selected' : '') + '. Use arrow keys to move, or focus the resize handle and use arrow keys to resize.'}
         aria-describedby="placement-keyboard-help">
@@ -120,7 +120,7 @@ function SignaturePlacement({ placement, pageAspectRatio, imageAspectRatio, sign
 
 function PdfPage({ document, pageNumber, zoom, placements, signatureData, imageAspectRatio, selectedPlacementId, onSelectPlacement, onAddSignature, onChangePlacement, onRemovePlacement, onPageDimensions }: {
   document: PDFDocumentProxy; pageNumber: number; zoom: number; placements: Placement[]; signatureData: string; imageAspectRatio: number
-  selectedPlacementId: string | null; onSelectPlacement: (id: string) => void
+  selectedPlacementId: string | null; onSelectPlacement: (id: string | null) => void
   onAddSignature: (pageIndex: number, pageWidth: number, pageHeight: number) => void
   onChangePlacement: (placement: Placement) => void; onRemovePlacement: (id: string) => void
   onPageDimensions: (pageIndex: number, width: number, height: number) => void
@@ -218,7 +218,7 @@ function PdfPage({ document, pageNumber, zoom, placements, signatureData, imageA
         </button>
       </div>
       <div className="pdf-page-stage">
-        <div className="page-canvas-wrap" style={{ aspectRatio, width: (zoom * 100) + '%', maxWidth: zoom <= 1 ? '860px' : 'none' }}>
+        <div className="page-canvas-wrap" onPointerDown={(event) => { if (event.target === event.currentTarget || event.target instanceof HTMLCanvasElement) onSelectPlacement(null) }} style={{ aspectRatio, width: (zoom * 100) + '%', maxWidth: zoom <= 1 ? '860px' : 'none' }}>
           {page ? <>
             <canvas ref={canvasRef} aria-label={'PDF page ' + pageNumber + ' preview'} />
             {placements.map((item) => <SignaturePlacement key={item.id} placement={item} pageAspectRatio={base ? base.width / base.height : aspectRatio}
@@ -331,9 +331,9 @@ function App() {
     setPlacements((current) => current.map((item) => item.id === next.id ? clampPlacement(next, aspectRatio, imageAspectRatio) : item))
   }
 
-  const selectPlacement = (id: string) => {\n    setSelectedPlacementId(id)\n    setMessage('Signature placement selected. Use arrow keys to move it, or focus its resize handle to resize it.')\n  }\n\n  const removePlacement = (id: string) => {\n    setPlacements((items) => items.filter((item) => item.id !== id))\n    setSelectedPlacementId((current) => current === id ? null : current)\n  }\n\n  const selectPlacement = (id: string) => {
+  const selectPlacement = (id: string | null) => {
     setSelectedPlacementId(id)
-    setMessage('Signature placement selected. Use arrow keys to move it, or focus its resize handle to resize it.')
+    setMessage(id ? 'Signature placement selected. Use arrow keys to move it, hold Shift for larger movement, and hold Alt to snap to alignment guides.' : 'Signature placement deselected.')
   }
 
   const removePlacement = (id: string) => {
@@ -414,7 +414,7 @@ function App() {
             <div className="signature-baseline"><span>Sign above this line</span><span>✦</span></div>
           </div>
         </div>
-        <p id="placement-keyboard-help" className="visually-hidden">Select a signature and use arrow keys to move it. Hold Shift for larger movements. Focus the resize handle and use arrow keys to resize.</p>\n        <p id="placement-keyboard-help" className="visually-hidden">Select a signature and use arrow keys to move it. Hold Shift for larger movements. Focus the resize handle and use arrow keys to resize.</p>
+        <p id="placement-keyboard-help" className="visually-hidden">Select a signature and use arrow keys to move it. Hold Shift for larger movements. Hold Alt while moving to snap to alignment guides. Press Escape to deselect. Focus the resize handle and use arrow keys to resize.</p>\n        <p id="placement-keyboard-help" className="visually-hidden">Select a signature and use arrow keys to move it. Hold Shift for larger movements. Focus the resize handle and use arrow keys to resize.</p>
         <div className="document-toolbar">
           <div className="toolbar-title"><span className="step-number">03</span><div><h2>Place your signature</h2>
             <p>{placements.length ? placements.length + ' placement(s) · drag to move · corner handle to resize' : 'Add your signature to any page below.'}</p></div></div>
