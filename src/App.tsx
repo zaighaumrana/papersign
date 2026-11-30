@@ -10,7 +10,7 @@ import { movePlacementByKeyboard, POINTER_DRAG_THRESHOLD, resizePlacementByKeybo
 import './App.css'
 
 
-type Placement = { id: string; pageIndex: number; x: number; y: number; width: number }
+type Placement = { id: string; pageIndex: number; x: number; y: number; width: number; signatureData: string; imageAspectRatio: number }
 type DragState = {
   pointerId: number; mode: 'move' | 'resize'; startX: number; startY: number
   startPlacement: Placement; pageRect: DOMRect; dragging: boolean
@@ -212,7 +212,7 @@ function PdfPage({ document, pageNumber, zoom, placements, signatureData, imageA
 
   const base = page?.getViewport({ scale: 1 })
   return (
-    <article className="pdf-page-card" id={'pdf-page-' + pageNumber} ref={articleRef}>
+    <article className="pdf-page-card" id={'pdf-page-' + pageNumber} data-page-number={pageNumber} ref={articleRef}>
       <div className="pdf-page-heading"><span>Page {pageNumber}</span>
         <button type="button" className="add-signature-button" onClick={() => base && onAddSignature(pageNumber - 1, base.width, base.height)} disabled={!signatureData || !base}>
           <Plus size={14} /> Add signature
@@ -223,7 +223,7 @@ function PdfPage({ document, pageNumber, zoom, placements, signatureData, imageA
           {page ? <>
             <canvas ref={canvasRef} aria-label={'PDF page ' + pageNumber + ' preview'} />
             {placements.map((item) => <SignaturePlacement key={item.id} placement={item} pageAspectRatio={base ? base.width / base.height : aspectRatio}
-              imageAspectRatio={imageAspectRatio} signatureData={signatureData} peers={placements.filter((peer) => peer.id !== item.id)}
+              imageAspectRatio={item.imageAspectRatio} signatureData={item.signatureData} peers={placements.filter((peer) => peer.id !== item.id)}
               selected={selectedPlacementId === item.id} onSelect={onSelectPlacement} onChange={onChangePlacement} onRemove={onRemovePlacement} />)}
             {pageError && <div className="page-render-error" role="alert">Page preview error: {pageError}</div>}
           </> : <div className="page-render-placeholder" role="status" aria-live="polite">
@@ -245,6 +245,9 @@ function App() {
   const [pageAspectRatios, setPageAspectRatios] = useState<Record<number, number>>({})
   const [placements, setPlacements] = useState<Placement[]>([])
   const [selectedPlacementId, setSelectedPlacementId] = useState<string | null>(null)
+  const [activePage, setActivePage] = useState(1)
+  const [confirmClearAll, setConfirmClearAll] = useState(false)
+  const [showExportReview, setShowExportReview] = useState(false)
   const [hasSignature, setHasSignature] = useState(false)
   const [signatureData, setSignatureData] = useState('')
   const [imageAspectRatio, setImageAspectRatio] = useState(3)
@@ -294,6 +297,7 @@ function App() {
     if (!file) return
     setError(''); setBusy(true); setMessage('Opening your PDF and preparing its page list…')
     setPlacements([]); setSelectedPlacementId(null); setPageCount(0); setPageAspectRatios({}); setPdfDocument(null)
+    setActivePage(1); setConfirmClearAll(false); setShowExportReview(false)
     try {
       if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) throw new Error('Please choose a PDF file.')
       const bytes = new Uint8Array(await file.arrayBuffer())
@@ -313,7 +317,11 @@ function App() {
 
   const clearSignature = () => {
     signaturePadRef.current?.clear()
-    setHasSignature(false); setSignatureData(''); setPlacements([]); setSelectedPlacementId(null)
+    setHasSignature(false)
+    setSignatureData('')
+    setMessage(placements.length
+      ? 'Active signature cleared. Existing placements are preserved in the document.'
+      : 'Active signature cleared.')
   }
 
   const addSignatureToPage = (pageIndex: number, pageWidth: number, pageHeight: number) => {
@@ -321,16 +329,17 @@ function App() {
     const width = 0.28
     const aspect = pageWidth / pageHeight
     const height = getSignatureHeightRatio(width, aspect, imageAspectRatio)
-    const item: Placement = { id: crypto.randomUUID(), pageIndex, x: 0.66, y: Math.max(0.04, 0.78 - height), width }
+    const item: Placement = { id: crypto.randomUUID(), pageIndex, x: 0.66, y: Math.max(0.04, 0.78 - height), width, signatureData, imageAspectRatio }
     setPlacements((current) => [...current, clampPlacement(item, aspect, imageAspectRatio)])
     setSelectedPlacementId(item.id)
+    setActivePage(pageIndex + 1)
     setMessage('Signature added to page ' + (pageIndex + 1) + '. Drag it to position and use its corner handle to resize.')
   }
 
   const updatePlacement = (next: Placement) => {
     const aspectRatio = pageAspectRatios[next.pageIndex]
     if (!aspectRatio) return
-    setPlacements((current) => current.map((item) => item.id === next.id ? clampPlacement(next, aspectRatio, imageAspectRatio) : item))
+    setPlacements((current) => current.map((item) => item.id === next.id ? clampPlacement(next, aspectRatio, next.imageAspectRatio) : item))
   }
 
   const selectPlacement = (id: string | null) => {
@@ -343,7 +352,34 @@ function App() {
     setSelectedPlacementId((current) => current === id ? null : current)
   }
 
-  const goToPage = (number: number) => document.getElementById('pdf-page-' + number)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const goToPage = (number: number) => {
+    if (!pageCount || number < 1 || number > pageCount) return
+    setActivePage(number)
+    document.getElementById('pdf-page-' + number)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  const addSignatureToSelectedPage = async () => {
+    if (!pdfDocument || !signatureData || !activePage || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const page = await pdfDocument.getPage(activePage)
+      const viewport = page.getViewport({ scale: 1 })
+      setPageAspectRatios((current) => ({ ...current, [activePage - 1]: viewport.width / viewport.height }))
+      addSignatureToPage(activePage - 1, viewport.width, viewport.height)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The selected page could not be prepared for a signature.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const clearAllPlacements = () => {
+    setPlacements([])
+    setSelectedPlacementId(null)
+    setConfirmClearAll(false)
+    setMessage('All signature placements have been cleared. Your active signature is still available.')
+  }
 
   const exportSignedPdf = async () => {
     if (!pdfBytes || !signatureData || !placements.length) {
@@ -354,7 +390,7 @@ function App() {
     try {
       const { degrees, PDFDocument } = await import('pdf-lib')
       const output = await PDFDocument.load(pdfBytes)
-      const image = await output.embedPng(signatureData)
+      const embeddedImages = new Map<string, Awaited<ReturnType<typeof output.embedPng>>>()
       const outputPages = output.getPages()
       if (!pdfDocument) throw new Error('The PDF is no longer available. Please reopen it and try again.')
       const pageIndexes = [...new Set(placements.map((item) => item.pageIndex))]
@@ -366,7 +402,12 @@ function App() {
           const pdfPage = pdfPageMap.get(item.pageIndex)
           if (!pdfPage) throw new Error('A page required for export could not be loaded.')
           const viewport = pdfPage.getViewport({ scale: 1 })
-          page.drawImage(image, { ...toPdfImageRect(item, viewport, imageAspectRatio), rotate: degrees(-pdfPage.rotate) })
+          let image = embeddedImages.get(item.signatureData)
+          if (!image) {
+            image = await output.embedPng(item.signatureData)
+            embeddedImages.set(item.signatureData, image)
+          }
+          page.drawImage(image, { ...toPdfImageRect(item, viewport, item.imageAspectRatio), rotate: degrees(-pdfPage.rotate) })
         }
       }
       const bytes = await output.save()
@@ -377,12 +418,29 @@ function App() {
       link.download = (pdfFile?.name.replace(/\.pdf$/i, '') || 'document') + '-signed.pdf'
       document.body.appendChild(link); link.click(); link.remove()
       window.setTimeout(() => URL.revokeObjectURL(url), 1500)
+      setShowExportReview(false)
       setMessage('Signed PDF downloaded with ' + placements.length + ' signature ' + (placements.length === 1 ? 'placement.' : 'placements.'))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The PDF could not be exported.')
       setMessage('Export did not complete. Please try again.')
     } finally { setBusy(false) }
   }
+
+  const canExport = Boolean(pdfBytes && pdfDocument && placements.length > 0 && placements.every((item) => item.signatureData && item.width > 0 && item.pageIndex >= 0 && item.pageIndex < pageCount) && !busy)
+  const placementsByPage = Array.from(new Set(placements.map((item) => item.pageIndex))).sort((a, b) => a - b)
+
+  useEffect(() => {
+    const viewer = document.querySelector('.pdf-document-viewer')
+    if (!viewer || !pdfDocument || !('IntersectionObserver' in window)) return
+    const observer = new IntersectionObserver((entries) => {
+      const visible = entries.filter((entry) => entry.isIntersecting)
+        .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0]
+      const number = visible ? Number((visible.target as HTMLElement).dataset.pageNumber) : 0
+      if (number > 0) setActivePage(number)
+    }, { root: viewer, threshold: [0.2, 0.5, 0.75] })
+    viewer.querySelectorAll('[data-page-number]').forEach((page) => observer.observe(page))
+    return () => observer.disconnect()
+  }, [pdfDocument, pageCount])
 
   return (
     <main className="app-shell app-shell-wide">
@@ -417,7 +475,6 @@ function App() {
           </div>
         </div>
         <p id="placement-keyboard-help" className="visually-hidden">Select a signature and use arrow keys to move it. Hold Shift for larger movements. Hold Alt while moving to snap to alignment guides. Press Escape to deselect. Focus the resize handle and use arrow keys to resize.</p>
-        <p id="placement-keyboard-help" className="visually-hidden">Select a signature and use arrow keys to move it. Hold Shift for larger movements. Focus the resize handle and use arrow keys to resize.</p>
         <div className="document-toolbar">
           <div className="toolbar-title"><span className="step-number">03</span><div><h2>Place your signature</h2>
             <p>{placements.length ? placements.length + ' placement(s) · drag to move · corner handle to resize' : 'Add your signature to any page below.'}</p></div></div>
@@ -428,9 +485,19 @@ function App() {
           </div>
         </div>
         {pageCount ? <>
-          <nav className="page-navigation" aria-label="Jump to page"><span>Pages</span>
-            {Array.from({ length: pageCount }, (_, i) => <button type="button" key={i} onClick={() => goToPage(i + 1)}>{i + 1}</button>)}
-          </nav>
+          <div className="workflow-toolbar" aria-label="Page and signature actions">
+            <div className="page-stepper">
+              <button type="button" onClick={() => goToPage(activePage - 1)} disabled={activePage <= 1} aria-label="Previous page">Previous</button>
+              <label>Page <input type="number" min={1} max={pageCount} value={activePage} onChange={(event) => {
+                const next = Number(event.target.value)
+                if (Number.isInteger(next) && next >= 1 && next <= pageCount) goToPage(next)
+              }} aria-label="Current page number" /> of {pageCount}</label>
+              <button type="button" onClick={() => goToPage(activePage + 1)} disabled={activePage >= pageCount} aria-label="Next page">Next</button>
+            </div>
+            <button type="button" className="add-signature-primary" onClick={addSignatureToSelectedPage} disabled={!signatureData || busy}>
+              <Plus size={15} /> Add signature to page {activePage}
+            </button>
+          </div>
           <div className="pdf-document-viewer">
             {Array.from({ length: pageCount }, (_, i) => <PdfPage key={i} document={pdfDocument!} pageNumber={i + 1} zoom={zoom}
               placements={placements.filter((item) => item.pageIndex === i)} signatureData={signatureData}
@@ -441,9 +508,34 @@ function App() {
           </div>
         </> : <div className="empty-document"><FileText size={30} /><strong>{busy ? 'Preparing your document…' : 'Your PDF preview will appear here'}</strong>
           <span>Choose a PDF to see every page and place signatures directly on the document.</span></div>}
+        <section className="placement-review" aria-labelledby="placement-review-title">
+          <div className="review-heading"><div><h3 id="placement-review-title">Placement review</h3><p>Check every signature and jump directly to its page.</p></div><strong>{placements.length} {placements.length === 1 ? 'placement' : 'placements'}</strong></div>
+          {placements.length ? <ol className="placement-review-list">
+            {placements.map((item, index) => <li key={item.id}>
+              <button type="button" className="placement-review-link" onClick={() => { goToPage(item.pageIndex + 1); setSelectedPlacementId(item.id) }}>
+                <span>Signature {index + 1}</span><small>Page {item.pageIndex + 1}</small>
+              </button>
+              <button type="button" className="review-remove" aria-label={'Remove signature ' + (index + 1) + ' on page ' + (item.pageIndex + 1)} onClick={() => removePlacement(item.id)}><Minus size={14} /></button>
+            </li>)}
+          </ol> : <p className="review-empty">No signatures have been placed yet.</p>}
+          <div className="review-actions">
+            <button type="button" className="text-button" onClick={() => setConfirmClearAll(true)} disabled={!placements.length || busy}><Trash2 size={14} /> Clear all placements</button>
+            {confirmClearAll && <div className="clear-all-confirm" role="alertdialog" aria-label="Confirm clearing all placements">
+              <span>Remove all {placements.length} placements? Your active signature drawing will remain available.</span>
+              <button type="button" onClick={clearAllPlacements}>Yes, clear all</button>
+              <button type="button" onClick={() => setConfirmClearAll(false)}>Cancel</button>
+            </div>}
+          </div>
+        </section>
         <div className="export-row"><div className="export-summary"><strong>{placements.length} signature {placements.length === 1 ? 'placement' : 'placements'}</strong><small>{pageCount ? pageCount + ' document pages' : 'No document loaded'}</small></div>
-          <button type="button" className="export-button" onClick={exportSignedPdf} disabled={!pdfBytes || !placements.length || busy}><Download size={18} /> {busy ? 'Please wait…' : 'Download signed PDF'}</button>
+          <button type="button" className="export-button" onClick={() => setShowExportReview(true)} disabled={!canExport}><Download size={18} /> Review &amp; export</button>
         </div>
+        {showExportReview && <section className="export-review" aria-labelledby="export-review-title">
+          <div className="review-heading"><div><h3 id="export-review-title">Ready to export?</h3><p>Review the document and signature placements before downloading.</p></div><CheckCircle2 size={20} className="success-icon" /></div>
+          <dl className="export-review-details"><div><dt>Document</dt><dd>{pdfFile?.name || 'PDF document'}</dd></div><div><dt>Pages</dt><dd>{pageCount}</dd></div><div><dt>Signature placements</dt><dd>{placements.length}</dd></div><div><dt>Pages with signatures</dt><dd>{placementsByPage.map((page) => page + 1).join(', ')}</dd></div></dl>
+          <p className="export-review-note">This creates a separate PDF with visual signature marks. It does not apply a certificate-backed digital signature.</p>
+          <div className="export-review-actions"><button type="button" className="secondary-action" onClick={() => setShowExportReview(false)} disabled={busy}>Back to editing</button><button type="button" className="export-button" onClick={exportSignedPdf} disabled={!canExport}><Download size={17} /> {busy ? 'Preparing PDF…' : 'Confirm & download'}</button></div>
+        </section>}
         <p className={'status-message' + (error ? ' is-error' : '')} role="status" aria-live="polite">{error || message}</p>
       </section>
       <footer className="trust-footer">
