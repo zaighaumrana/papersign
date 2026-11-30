@@ -137,7 +137,12 @@ function PdfPage({ document, pageNumber, zoom, placements, signatureData, imageA
     })
     return () => {
       controller.abort()
-      renderTask?.cancel()
+      if (renderTask) {
+        renderTask.cancel()
+        void renderTask.promise.catch(() => undefined).then(() => page.cleanup())
+      } else {
+        page.cleanup()
+      }
       canvas.width = 0
       canvas.height = 0
     }
