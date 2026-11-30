@@ -468,7 +468,7 @@ function App() {
           </div>
           <div className="signature-card">
             <div className="signature-toolbar"><span><PenLine size={15} /> Signature canvas</span>
-              <button type="button" className="text-button" onClick={clearSignature} disabled={!hasSignature}><Trash2 size={14} /> Clear</button>
+              <button type="button" className="text-button" onClick={clearSignature} disabled={!hasSignature}><Trash2 size={14} /> Clear signature</button>
             </div>
             <canvas ref={canvasRef} className="signature-canvas" aria-label="Draw your signature here" />
             <div className="signature-baseline"><span>Sign above this line</span><span>✦</span></div>
