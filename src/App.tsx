@@ -73,6 +73,7 @@ function SignaturePlacement({ placement, pageAspectRatio, imageAspectRatio, sign
   }
 
   const handlePlacementKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) return
     if (event.key === 'Escape') { event.preventDefault(); onSelect(null); event.currentTarget.blur(); setGuides({}); return }
     if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return
     event.preventDefault()
@@ -105,7 +106,7 @@ function SignaturePlacement({ placement, pageAspectRatio, imageAspectRatio, sign
         style={{ left: placement.x * 100 + '%', top: placement.y * 100 + '%', width: placement.width * 100 + '%' }}
         onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={finishPointer} onPointerCancel={finishPointer}
         onLostPointerCapture={() => { setDrag(null); setGuides({}) }} onBlur={() => setGuides({})}
-        onKeyDown={handlePlacementKeyDown}
+        onKeyDown={handlePlacementKeyDown} onFocus={() => onSelect(placement.id)}
         tabIndex={0} role="group" aria-label={'Signature placement on page ' + (placement.pageIndex + 1) + (selected ? ', selected' : '') + '. Use arrow keys to move, or focus the resize handle and use arrow keys to resize.'}
         aria-describedby="placement-keyboard-help">
         <img src={signatureData} alt="Signature preview" draggable={false} />
