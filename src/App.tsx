@@ -222,7 +222,8 @@ function PdfPage({ document, pageNumber, zoom, placements, signatureData, imageA
           {page ? <>
             <canvas ref={canvasRef} aria-label={'PDF page ' + pageNumber + ' preview'} />
             {placements.map((item) => <SignaturePlacement key={item.id} placement={item} pageAspectRatio={base ? base.width / base.height : aspectRatio}
-              imageAspectRatio={imageAspectRatio} signatureData={signatureData} onChange={onChangePlacement} onRemove={onRemovePlacement} />)}
+              imageAspectRatio={imageAspectRatio} signatureData={signatureData} peers={placements.filter((peer) => peer.id !== item.id)}
+              selected={selectedPlacementId === item.id} onSelect={onSelectPlacement} onChange={onChangePlacement} onRemove={onRemovePlacement} />)}
             {pageError && <div className="page-render-error" role="alert">Page preview error: {pageError}</div>}
           </> : <div className="page-render-placeholder" role="status" aria-live="polite">
             {pageError ? <><strong>Page {pageNumber} unavailable</strong><span>{pageError}</span></> : <span>{nearViewport ? 'Loading page…' : 'Page preview loads as you scroll'}</span>}
@@ -319,7 +320,8 @@ function App() {
     const aspect = pageWidth / pageHeight
     const height = getSignatureHeightRatio(width, aspect, imageAspectRatio)
     const item: Placement = { id: crypto.randomUUID(), pageIndex, x: 0.66, y: Math.max(0.04, 0.78 - height), width }
-    setPlacements((current) => [...current, clampPlacement(item, aspect, imageAspectRatio)])\n    setSelectedPlacementId(item.id)
+    setPlacements((current) => [...current, clampPlacement(item, aspect, imageAspectRatio)])
+    setSelectedPlacementId(item.id)\n    setSelectedPlacementId(item.id)
     setMessage('Signature added to page ' + (pageIndex + 1) + '. Drag it to position and use its corner handle to resize.')
   }
 
@@ -329,7 +331,17 @@ function App() {
     setPlacements((current) => current.map((item) => item.id === next.id ? clampPlacement(next, aspectRatio, imageAspectRatio) : item))
   }
 
-  const selectPlacement = (id: string) => {\n    setSelectedPlacementId(id)\n    setMessage('Signature placement selected. Use arrow keys to move it, or focus its resize handle to resize it.')\n  }\n\n  const removePlacement = (id: string) => {\n    setPlacements((items) => items.filter((item) => item.id !== id))\n    setSelectedPlacementId((current) => current === id ? null : current)\n  }\n\n  const goToPage = (number: number) => document.getElementById('pdf-page-' + number)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const selectPlacement = (id: string) => {\n    setSelectedPlacementId(id)\n    setMessage('Signature placement selected. Use arrow keys to move it, or focus its resize handle to resize it.')\n  }\n\n  const removePlacement = (id: string) => {\n    setPlacements((items) => items.filter((item) => item.id !== id))\n    setSelectedPlacementId((current) => current === id ? null : current)\n  }\n\n  const selectPlacement = (id: string) => {
+    setSelectedPlacementId(id)
+    setMessage('Signature placement selected. Use arrow keys to move it, or focus its resize handle to resize it.')
+  }
+
+  const removePlacement = (id: string) => {
+    setPlacements((items) => items.filter((item) => item.id !== id))
+    setSelectedPlacementId((current) => current === id ? null : current)
+  }
+
+  const goToPage = (number: number) => document.getElementById('pdf-page-' + number)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 
   const exportSignedPdf = async () => {
     if (!pdfBytes || !signatureData || !placements.length) {
@@ -402,7 +414,8 @@ function App() {
             <div className="signature-baseline"><span>Sign above this line</span><span>✦</span></div>
           </div>
         </div>
-        <p id="placement-keyboard-help" className="visually-hidden">Select a signature and use arrow keys to move it. Hold Shift for larger movements. Focus the resize handle and use arrow keys to resize.</p>\n        <div className="document-toolbar">
+        <p id="placement-keyboard-help" className="visually-hidden">Select a signature and use arrow keys to move it. Hold Shift for larger movements. Focus the resize handle and use arrow keys to resize.</p>\n        <p id="placement-keyboard-help" className="visually-hidden">Select a signature and use arrow keys to move it. Hold Shift for larger movements. Focus the resize handle and use arrow keys to resize.</p>
+        <div className="document-toolbar">
           <div className="toolbar-title"><span className="step-number">03</span><div><h2>Place your signature</h2>
             <p>{placements.length ? placements.length + ' placement(s) · drag to move · corner handle to resize' : 'Add your signature to any page below.'}</p></div></div>
           <div className="viewer-controls">
