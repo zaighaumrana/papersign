@@ -44,14 +44,15 @@ export function createTaskQueue(concurrency = 2) {
         }
 
         const entry: QueueEntry<T> = { task, resolve, reject, signal }
-        entry.onAbort = () => {
+        const onAbort = () => {
           const index = pending.indexOf(entry as QueueEntry<unknown>)
           if (index >= 0) {
             pending.splice(index, 1)
             reject(Object.assign(new Error('The queued task was cancelled.'), { name: 'AbortError' }))
           }
         }
-        signal?.addEventListener('abort', entry.onAbort, { once: true })
+        entry.onAbort = onAbort
+        signal?.addEventListener('abort', onAbort, { once: true })
         pending.push(entry as QueueEntry<unknown>)
         drain()
       })
