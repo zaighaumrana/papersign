@@ -1,15 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { CheckCircle2, Download, FileSignature, FileText, LockKeyhole, Minus, PenLine, Plus, ShieldCheck, Trash2, Upload, ZoomIn, ZoomOut } from 'lucide-react'
-import * as pdfjsLib from 'pdfjs-dist'
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import { degrees, PDFDocument } from 'pdf-lib'
 import SignaturePad from 'signature_pad'
 import { clampPlacement, getSignatureHeightRatio, toPdfImageRect } from './lib/pdf-placement'
 import './App.css'
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorker
 
 type Placement = { id: string; pageIndex: number; x: number; y: number; width: number }
 type DragState = { pointerId: number; mode: 'move' | 'resize'; startX: number; startY: number; startPlacement: Placement; pageRect: DOMRect }
@@ -161,8 +158,11 @@ function App() {
     try {
       if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) throw new Error('Please choose a PDF file.')
       const bytes = new Uint8Array(await file.arrayBuffer())
+      const { PDFDocument } = await import('pdf-lib')
       const validated = await PDFDocument.load(bytes)
       if (!validated.getPageCount()) throw new Error('This PDF does not contain any pages.')
+      const pdfjsLib = await import('pdfjs-dist')
+      pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorker
       const loadingTask = pdfjsLib.getDocument({ data: bytes.slice() })
       const documentProxy = await loadingTask.promise
       const loadedPages = await Promise.all(Array.from({ length: documentProxy.numPages }, (_, i) => documentProxy.getPage(i + 1)))
@@ -206,6 +206,7 @@ function App() {
     }
     setBusy(true); setError(''); setMessage('Preparing your signed PDF…')
     try {
+      const { degrees, PDFDocument } = await import('pdf-lib')
       const output = await PDFDocument.load(pdfBytes)
       const image = await output.embedPng(signatureData)
       const outputPages = output.getPages()
