@@ -1,9 +1,9 @@
-type QueueEntry<T> = {
-  task: () => Promise<T>
-  resolve: (value: T) => void
+type QueueEntry = {
+  task: () => Promise<unknown>
+  resolve: (value: unknown) => void
   reject: (reason: unknown) => void
   signal?: AbortSignal
-  onAbort?: () => void
+  onAbort?: EventListener
 }
 
 export function createTaskQueue(concurrency = 2) {
@@ -11,14 +11,14 @@ export function createTaskQueue(concurrency = 2) {
     throw new Error('Task queue concurrency must be a positive integer.')
   }
 
-  const pending: QueueEntry<unknown>[] = []
+  const pending: QueueEntry[] = []
   let active = 0
 
   const drain = () => {
     while (active < concurrency && pending.length) {
       const entry = pending.shift()
       if (!entry) return
-      entry.signal?.removeEventListener('abort', entry.onAbort as EventListener)
+      if (entry.onAbort) entry.signal?.removeEventListener('abort', entry.onAbort)
       if (entry.signal?.aborted) {
         entry.reject(Object.assign(new Error('The queued task was cancelled.'), { name: 'AbortError' }))
         continue
@@ -43,9 +43,14 @@ export function createTaskQueue(concurrency = 2) {
           return
         }
 
-        const entry: QueueEntry<T> = { task, resolve, reject, signal }
-        const onAbort = () => {
-          const index = pending.indexOf(entry as QueueEntry<unknown>)
+        const entry: QueueEntry = {
+          task: () => task(),
+          resolve: (value) => resolve(value as T),
+          reject,
+          signal,
+        }
+        const onAbort: EventListener = () => {
+          const index = pending.indexOf(entry)
           if (index >= 0) {
             pending.splice(index, 1)
             reject(Object.assign(new Error('The queued task was cancelled.'), { name: 'AbortError' }))
@@ -53,7 +58,7 @@ export function createTaskQueue(concurrency = 2) {
         }
         entry.onAbort = onAbort
         signal?.addEventListener('abort', onAbort, { once: true })
-        pending.push(entry as QueueEntry<unknown>)
+        pending.push(entry)
         drain()
       })
     },
