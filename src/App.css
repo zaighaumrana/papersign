@@ -79,3 +79,16 @@
 .page-render-placeholder span{max-width:250px;line-height:1.6}
 
 .page-render-error{position:absolute;inset:10px;z-index:3;display:grid;place-content:center;padding:18px;border:1px solid #e7c7c7;border-radius:8px;color:#9b2c2c;background:rgb(255 248 248 / 96%);text-align:center;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+
+/* Stage 2: precision placement and accessible interaction */
+.signature-placement{outline:none;z-index:3}
+.signature-placement.is-selected{border:2px solid var(--wine);background:rgb(139 41 66 / 7%);box-shadow:0 0 0 2px rgb(139 41 66 / 15%)}
+.signature-placement:focus-visible{outline:3px solid #c9a76c;outline-offset:3px}
+.signature-placement.is-dragging{cursor:grabbing}
+.placement-resize{display:block;box-sizing:border-box;width:26px;height:26px;right:-13px;bottom:-13px;border:3px solid white;border-radius:7px;background:var(--wine);box-shadow:0 0 0 1px var(--wine);cursor:nwse-resize;touch-action:none;padding:0}
+.placement-resize:focus-visible,.placement-remove:focus-visible{outline:3px solid #c9a76c;outline-offset:3px}
+.alignment-guide{position:absolute;z-index:5;display:block;pointer-events:none}
+.alignment-guide-vertical{top:0;bottom:0;width:1px;border-left:1px dashed #c58a32}
+.alignment-guide-horizontal{left:0;right:0;height:1px;border-top:1px dashed #c58a32}
+.visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(max-width:720px){.placement-resize{width:30px;height:30px;right:-15px;bottom:-15px}}
