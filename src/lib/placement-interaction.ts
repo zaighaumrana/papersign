@@ -25,7 +25,6 @@ export function snapPlacement<T extends PlacementGeometry>(
   peers: PlacementGeometry[] = [],
   threshold = 0.008,
   applySnap = false,
-  applySnap = false,
 ): SnapResult<T> {
   const height = getSignatureHeightRatio(candidate.width, pageAspectRatio, imageAspectRatio)
   const xTargets = [0, 0.5, 1, ...peers.flatMap((peer) => [peer.x, peer.x + peer.width / 2, peer.x + peer.width])]
