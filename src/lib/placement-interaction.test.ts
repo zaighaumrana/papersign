@@ -21,7 +21,7 @@ describe('placement interaction geometry', () => {
 
   it('snaps to another placement alignment', () => {
     const result = snapPlacement({ ...initial, x: 0.302 }, pageAspect, imageAspect, [{ x: 0.5, y: 0.2, width: 0.2 }], 0.008, true)
-    expect(result.placement.x).toBeCloseTo(0.5)
+    expect(result.placement.x).toBeCloseTo(0.3)
     expect(result.guides.x).toBe(0.5)
   })
 
