@@ -24,6 +24,7 @@ export function snapPlacement<T extends PlacementGeometry>(
   imageAspectRatio: number,
   peers: PlacementGeometry[] = [],
   threshold = 0.008,
+  applySnap = false,
 ): SnapResult<T> {
   const height = getSignatureHeightRatio(candidate.width, pageAspectRatio, imageAspectRatio)
   const xTargets = [0, 0.5, 1, ...peers.flatMap((peer) => [peer.x, peer.x + peer.width / 2, peer.x + peer.width])]
@@ -39,8 +40,8 @@ export function snapPlacement<T extends PlacementGeometry>(
   const yMatch = closestSnap(yMatches, threshold)
   const adjusted = {
     ...candidate,
-    ...(xMatch ? { x: xMatch.value } : {}),
-    ...(yMatch ? { y: yMatch.value } : {}),
+    ...(applySnap && xMatch ? { x: xMatch.value } : {}),
+    ...(applySnap && yMatch ? { y: yMatch.value } : {}),
   }
   return {
     placement: clampPlacement(adjusted, pageAspectRatio, imageAspectRatio),
