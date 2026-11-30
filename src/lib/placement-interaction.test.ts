@@ -25,7 +25,13 @@ describe('placement interaction geometry', () => {
     expect(result.guides.x).toBe(0.5)
   })
 
-  it('shows guides without changing coordinates until snapping is requested', () => {\n    const result = snapPlacement({ ...initial, x: 0.298 }, pageAspect, imageAspect)\n    expect(result.placement.x).toBe(0.298)\n    expect(result.guides.x).toBe(0.5)\n  })\n\n  it('does not snap when outside the threshold', () => {
+  it('shows guides without changing coordinates until snapping is requested', () => {
+    const result = snapPlacement({ ...initial, x: 0.298 }, pageAspect, imageAspect)
+    expect(result.placement.x).toBe(0.298)
+    expect(result.guides.x).toBe(0.5)
+  })
+
+  it('does not snap when outside the threshold', () => {
     const result = snapPlacement({ ...initial, x: 0.25 }, pageAspect, imageAspect)
     expect(result.placement.x).toBe(0.25)
     expect(result.guides.x).toBeUndefined()
