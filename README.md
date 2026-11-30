@@ -18,7 +18,7 @@ The original PDF remains unchanged. The signed copy is generated locally and dow
 
 ## Planned milestone: v0.3 Usability and Performance
 
-The complete approved scope is tracked in [docs/V0.3_SPECIFICATION.md](docs/V0.3_SPECIFICATION.md). It includes:
+The complete approved scope is tracked in [docs/V0.3_SPECIFICATION.md](docs/V0.3_SPECIFICATION.md), and implementation/validation status is tracked in [docs/V0.3_PROGRESS.md](docs/V0.3_PROGRESS.md). It includes:
 
 - Lazy page loading and rendering, bounded render concurrency, cancellation, and cleanup for large PDFs.
 - More precise placement with selection, alignment guides, keyboard movement, and accessible resizing.
