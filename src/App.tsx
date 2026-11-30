@@ -6,11 +6,15 @@ import { pdfTaskQueue } from './lib/task-queue'
 import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import SignaturePad from 'signature_pad'
 import { clampPlacement, getSignatureHeightRatio, toPdfImageRect } from './lib/pdf-placement'
+import { movePlacementByKeyboard, POINTER_DRAG_THRESHOLD, resizePlacementByKeyboard, snapPlacement } from './lib/placement-interaction'
 import './App.css'
 
 
 type Placement = { id: string; pageIndex: number; x: number; y: number; width: number }
-type DragState = { pointerId: number; mode: 'move' | 'resize'; startX: number; startY: number; startPlacement: Placement; pageRect: DOMRect }
+type DragState = {
+  pointerId: number; mode: 'move' | 'resize'; startX: number; startY: number
+  startPlacement: Placement; pageRect: DOMRect; dragging: boolean
+}
 
 function formatFileSize(bytes: number) {
   if (bytes < 1024) return bytes + ' B'
@@ -18,48 +22,105 @@ function formatFileSize(bytes: number) {
   return (bytes / (1024 * 1024)).toFixed(1) + ' MB'
 }
 
-function SignaturePlacement({ placement, pageAspectRatio, imageAspectRatio, signatureData, onChange, onRemove }: {
+function SignaturePlacement({ placement, pageAspectRatio, imageAspectRatio, signatureData, peers, selected, onSelect, onChange, onRemove }: {
   placement: Placement; pageAspectRatio: number; imageAspectRatio: number; signatureData: string
-  onChange: (next: Placement) => void; onRemove: (id: string) => void
+  peers: Placement[]; selected: boolean
+  onSelect: (id: string) => void; onChange: (next: Placement) => void; onRemove: (id: string) => void
 }) {
   const [drag, setDrag] = useState<DragState | null>(null)
+  const [guides, setGuides] = useState<{ x?: number; y?: number }>({})
+  const placementRef = useRef<HTMLDivElement>(null)
+
+  const applyPointerPosition = (event: ReactPointerEvent<HTMLDivElement>, state: DragState) => {
+    const dx = (event.clientX - state.startX) / state.pageRect.width
+    const dy = (event.clientY - state.startY) / state.pageRect.height
+    const candidate = state.mode === 'resize'
+      ? { ...state.startPlacement, width: state.startPlacement.width + dx }
+      : { ...state.startPlacement, x: state.startPlacement.x + dx, y: state.startPlacement.y + dy }
+    const result = snapPlacement(candidate, pageAspectRatio, imageAspectRatio, peers)
+    setGuides(result.guides)
+    onChange({ ...result.placement, id: placement.id, pageIndex: placement.pageIndex })
+  }
+
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return
     event.preventDefault()
     event.stopPropagation()
+    onSelect(placement.id)
     const pageRect = event.currentTarget.parentElement?.getBoundingClientRect()
     if (!pageRect) return
     const mode = event.target instanceof Element && event.target.closest('[data-resize-handle]') ? 'resize' : 'move'
     event.currentTarget.setPointerCapture(event.pointerId)
-    setDrag({ pointerId: event.pointerId, mode, startX: event.clientX, startY: event.clientY, startPlacement: placement, pageRect })
+    setDrag({
+      pointerId: event.pointerId, mode, startX: event.clientX, startY: event.clientY,
+      startPlacement: placement, pageRect, dragging: false,
+    })
   }
+
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!drag || drag.pointerId !== event.pointerId) return
-    const dx = (event.clientX - drag.startX) / drag.pageRect.width
-    const dy = (event.clientY - drag.startY) / drag.pageRect.height
-    const next = drag.mode === 'resize'
-      ? { ...drag.startPlacement, width: drag.startPlacement.width + dx }
-      : { ...drag.startPlacement, x: drag.startPlacement.x + dx, y: drag.startPlacement.y + dy }
-    onChange(clampPlacement(next, pageAspectRatio, imageAspectRatio))
+    const distance = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY)
+    if (!drag.dragging && distance < POINTER_DRAG_THRESHOLD) return
+    const activeDrag = drag.dragging ? drag : { ...drag, dragging: true }
+    if (!drag.dragging) setDrag(activeDrag)
+    applyPointerPosition(event, activeDrag)
   }
-  const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (drag?.pointerId === event.pointerId) setDrag(null)
+
+  const finishPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (drag?.pointerId !== event.pointerId) return
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
+    setDrag(null)
+    setGuides({})
   }
+
+  const handlePlacementKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return
+    event.preventDefault()
+    onSelect(placement.id)
+    const next = movePlacementByKeyboard(
+      placement, event.key as 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight',
+      pageAspectRatio, imageAspectRatio, event.shiftKey,
+    )
+    const result = snapPlacement(next, pageAspectRatio, imageAspectRatio, peers)
+    setGuides(result.guides)
+    onChange({ ...result.placement, id: placement.id, pageIndex: placement.pageIndex })
+  }
+
+  const handleResizeKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (!['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'].includes(event.key)) return
+    event.preventDefault()
+    event.stopPropagation()
+    onSelect(placement.id)
+    const grow = event.key === 'ArrowUp' || event.key === 'ArrowRight'
+    const next = resizePlacementByKeyboard(placement, grow ? 1 : -1, pageAspectRatio, imageAspectRatio, event.shiftKey)
+    onChange({ ...next, id: placement.id, pageIndex: placement.pageIndex })
+  }
+
   return (
-    <div className={'signature-placement' + (drag ? ' is-dragging' : '')}
-      style={{ left: placement.x * 100 + '%', top: placement.y * 100 + '%', width: placement.width * 100 + '%' }}
-      onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerCancel={handlePointerUp}
-      role="group" aria-label="Placed signature. Drag to move or use the resize handle.">
-      <img src={signatureData} alt="Signature preview" draggable={false} />
-      <button type="button" className="placement-remove" aria-label="Remove signature from this page"
-        onPointerDown={(event) => event.stopPropagation()} onClick={() => onRemove(placement.id)}><Minus size={12} /></button>
-      <span className="placement-resize" data-resize-handle aria-label="Resize signature" />
-    </div>
+    <>
+      {guides.x !== undefined && <span className="alignment-guide alignment-guide-vertical" style={{ left: guides.x * 100 + '%' }} aria-hidden="true" />}
+      {guides.y !== undefined && <span className="alignment-guide alignment-guide-horizontal" style={{ top: guides.y * 100 + '%' }} aria-hidden="true" />}
+      <div ref={placementRef}
+        className={'signature-placement' + (drag?.dragging ? ' is-dragging' : '') + (selected ? ' is-selected' : '')}
+        style={{ left: placement.x * 100 + '%', top: placement.y * 100 + '%', width: placement.width * 100 + '%' }}
+        onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={finishPointer} onPointerCancel={finishPointer}
+        onLostPointerCapture={() => { setDrag(null); setGuides({}) }}
+        onKeyDown={handlePlacementKeyDown}
+        tabIndex={0} role="group" aria-label={'Signature placement on page ' + (placement.pageIndex + 1) + (selected ? ', selected' : '') + '. Use arrow keys to move, or focus the resize handle and use arrow keys to resize.'}
+        aria-describedby="placement-keyboard-help">
+        <img src={signatureData} alt="Signature preview" draggable={false} />
+        <button type="button" className="placement-remove" aria-label="Remove signature from this page"
+          onPointerDown={(event) => event.stopPropagation()} onClick={() => onRemove(placement.id)}><Minus size={12} /></button>
+        <button type="button" className="placement-resize" data-resize-handle aria-label="Resize signature. Use arrow keys to resize; hold Shift for larger steps."
+          onPointerDown={(event) => event.stopPropagation()} onKeyDown={handleResizeKeyDown} />
+      </div>
+    </>
   )
 }
 
-function PdfPage({ document, pageNumber, zoom, placements, signatureData, imageAspectRatio, onAddSignature, onChangePlacement, onRemovePlacement, onPageDimensions }: {
+function PdfPage({ document, pageNumber, zoom, placements, signatureData, imageAspectRatio, selectedPlacementId, onSelectPlacement, onAddSignature, onChangePlacement, onRemovePlacement, onPageDimensions }: {
   document: PDFDocumentProxy; pageNumber: number; zoom: number; placements: Placement[]; signatureData: string; imageAspectRatio: number
+  selectedPlacementId: string | null; onSelectPlacement: (id: string) => void
   onAddSignature: (pageIndex: number, pageWidth: number, pageHeight: number) => void
   onChangePlacement: (placement: Placement) => void; onRemovePlacement: (id: string) => void
   onPageDimensions: (pageIndex: number, width: number, height: number) => void
@@ -180,7 +241,7 @@ function App() {
   const [pdfDocument, setPdfDocument] = useState<PDFDocumentProxy | null>(null)
   const [pageCount, setPageCount] = useState(0)
   const [pageAspectRatios, setPageAspectRatios] = useState<Record<number, number>>({})
-  const [placements, setPlacements] = useState<Placement[]>([])
+  const [placements, setPlacements] = useState<Placement[]>([])\n  const [selectedPlacementId, setSelectedPlacementId] = useState<string | null>(null)
   const [hasSignature, setHasSignature] = useState(false)
   const [signatureData, setSignatureData] = useState('')
   const [imageAspectRatio, setImageAspectRatio] = useState(3)
@@ -229,7 +290,7 @@ function App() {
     event.target.value = ''
     if (!file) return
     setError(''); setBusy(true); setMessage('Opening your PDF and preparing its page list…')
-    setPlacements([]); setPageCount(0); setPageAspectRatios({}); setPdfDocument(null)
+    setPlacements([]); setSelectedPlacementId(null); setPageCount(0); setPageAspectRatios({}); setPdfDocument(null)
     try {
       if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) throw new Error('Please choose a PDF file.')
       const bytes = new Uint8Array(await file.arrayBuffer())
@@ -258,7 +319,7 @@ function App() {
     const aspect = pageWidth / pageHeight
     const height = getSignatureHeightRatio(width, aspect, imageAspectRatio)
     const item: Placement = { id: crypto.randomUUID(), pageIndex, x: 0.66, y: Math.max(0.04, 0.78 - height), width }
-    setPlacements((current) => [...current, clampPlacement(item, aspect, imageAspectRatio)])
+    setPlacements((current) => [...current, clampPlacement(item, aspect, imageAspectRatio)])\n    setSelectedPlacementId(item.id)
     setMessage('Signature added to page ' + (pageIndex + 1) + '. Drag it to position and use its corner handle to resize.')
   }
 
@@ -268,7 +329,7 @@ function App() {
     setPlacements((current) => current.map((item) => item.id === next.id ? clampPlacement(next, aspectRatio, imageAspectRatio) : item))
   }
 
-  const goToPage = (number: number) => document.getElementById('pdf-page-' + number)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const selectPlacement = (id: string) => {\n    setSelectedPlacementId(id)\n    setMessage('Signature placement selected. Use arrow keys to move it, or focus its resize handle to resize it.')\n  }\n\n  const removePlacement = (id: string) => {\n    setPlacements((items) => items.filter((item) => item.id !== id))\n    setSelectedPlacementId((current) => current === id ? null : current)\n  }\n\n  const goToPage = (number: number) => document.getElementById('pdf-page-' + number)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 
   const exportSignedPdf = async () => {
     if (!pdfBytes || !signatureData || !placements.length) {
@@ -341,7 +402,7 @@ function App() {
             <div className="signature-baseline"><span>Sign above this line</span><span>✦</span></div>
           </div>
         </div>
-        <div className="document-toolbar">
+        <p id="placement-keyboard-help" className="visually-hidden">Select a signature and use arrow keys to move it. Hold Shift for larger movements. Focus the resize handle and use arrow keys to resize.</p>\n        <div className="document-toolbar">
           <div className="toolbar-title"><span className="step-number">03</span><div><h2>Place your signature</h2>
             <p>{placements.length ? placements.length + ' placement(s) · drag to move · corner handle to resize' : 'Add your signature to any page below.'}</p></div></div>
           <div className="viewer-controls">
@@ -359,7 +420,7 @@ function App() {
               placements={placements.filter((item) => item.pageIndex === i)} signatureData={signatureData}
               imageAspectRatio={imageAspectRatio} onAddSignature={addSignatureToPage}
               onPageDimensions={(pageIndex, width, height) => setPageAspectRatios((current) => ({ ...current, [pageIndex]: width / height }))}
-              onChangePlacement={updatePlacement} onRemovePlacement={(id) => setPlacements((items) => items.filter((item) => item.id !== id))} />)}
+              onChangePlacement={updatePlacement} selectedPlacementId={selectedPlacementId} onSelectPlacement={selectPlacement}\n              onRemovePlacement={removePlacement} />)}
           </div>
         </> : <div className="empty-document"><FileText size={30} /><strong>{busy ? 'Preparing your document…' : 'Your PDF preview will appear here'}</strong>
           <span>Choose a PDF to see every page and place signatures directly on the document.</span></div>}
