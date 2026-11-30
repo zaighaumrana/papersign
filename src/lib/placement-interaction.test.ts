@@ -20,12 +20,12 @@ describe('placement interaction geometry', () => {
   })
 
   it('snaps to another placement alignment', () => {
-    const result = snapPlacement({ ...initial, x: 0.302 }, pageAspect, imageAspect, [{ x: 0.5, y: 0.2, width: 0.2 }])
+    const result = snapPlacement({ ...initial, x: 0.302 }, pageAspect, imageAspect, [{ x: 0.5, y: 0.2, width: 0.2 }], 0.008, true)
     expect(result.placement.x).toBeCloseTo(0.5)
     expect(result.guides.x).toBe(0.5)
   })
 
-  it('does not snap when outside the threshold', () => {
+  it('shows guides without changing coordinates until snapping is requested', () => {\n    const result = snapPlacement({ ...initial, x: 0.298 }, pageAspect, imageAspect)\n    expect(result.placement.x).toBe(0.298)\n    expect(result.guides.x).toBe(0.5)\n  })\n\n  it('does not snap when outside the threshold', () => {
     const result = snapPlacement({ ...initial, x: 0.25 }, pageAspect, imageAspect)
     expect(result.placement.x).toBe(0.25)
     expect(result.guides.x).toBeUndefined()
