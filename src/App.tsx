@@ -112,7 +112,7 @@ function SignaturePlacement({ placement, pageAspectRatio, imageAspectRatio, sign
         <button type="button" className="placement-remove" aria-label="Remove signature from this page"
           onPointerDown={(event) => event.stopPropagation()} onClick={() => onRemove(placement.id)}><Minus size={12} /></button>
         <button type="button" className="placement-resize" data-resize-handle aria-label="Resize signature. Use arrow keys to resize; hold Shift for larger steps."
-          onPointerDown={(event) => event.stopPropagation()} onKeyDown={handleResizeKeyDown} />
+          onKeyDown={handleResizeKeyDown} />
       </div>
     </>
   )
@@ -311,7 +311,7 @@ function App() {
 
   const clearSignature = () => {
     signaturePadRef.current?.clear()
-    setHasSignature(false); setSignatureData(''); setPlacements([])
+    setHasSignature(false); setSignatureData(''); setPlacements([]); setSelectedPlacementId(null)
   }
 
   const addSignatureToPage = (pageIndex: number, pageWidth: number, pageHeight: number) => {
