@@ -14,7 +14,7 @@ const initial = { x: 0.2, y: 0.2, width: 0.2 }
 
 describe('placement interaction geometry', () => {
   it('snaps a placement edge to the page centre and reports the guide', () => {
-    const result = snapPlacement({ ...initial, x: 0.298 }, pageAspect, imageAspect)
+    const result = snapPlacement({ ...initial, x: 0.298 }, pageAspect, imageAspect, [], 0.008, true)
     expect(result.placement.x).toBeCloseTo(0.3)
     expect(result.guides.x).toBe(0.5)
   })
