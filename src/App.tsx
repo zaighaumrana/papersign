@@ -242,7 +242,8 @@ function App() {
   const [pdfDocument, setPdfDocument] = useState<PDFDocumentProxy | null>(null)
   const [pageCount, setPageCount] = useState(0)
   const [pageAspectRatios, setPageAspectRatios] = useState<Record<number, number>>({})
-  const [placements, setPlacements] = useState<Placement[]>([])\n  const [selectedPlacementId, setSelectedPlacementId] = useState<string | null>(null)
+  const [placements, setPlacements] = useState<Placement[]>([])
+  const [selectedPlacementId, setSelectedPlacementId] = useState<string | null>(null)
   const [hasSignature, setHasSignature] = useState(false)
   const [signatureData, setSignatureData] = useState('')
   const [imageAspectRatio, setImageAspectRatio] = useState(3)
@@ -321,7 +322,7 @@ function App() {
     const height = getSignatureHeightRatio(width, aspect, imageAspectRatio)
     const item: Placement = { id: crypto.randomUUID(), pageIndex, x: 0.66, y: Math.max(0.04, 0.78 - height), width }
     setPlacements((current) => [...current, clampPlacement(item, aspect, imageAspectRatio)])
-    setSelectedPlacementId(item.id)\n    setSelectedPlacementId(item.id)
+    setSelectedPlacementId(item.id)
     setMessage('Signature added to page ' + (pageIndex + 1) + '. Drag it to position and use its corner handle to resize.')
   }
 
@@ -414,7 +415,8 @@ function App() {
             <div className="signature-baseline"><span>Sign above this line</span><span>✦</span></div>
           </div>
         </div>
-        <p id="placement-keyboard-help" className="visually-hidden">Select a signature and use arrow keys to move it. Hold Shift for larger movements. Hold Alt while moving to snap to alignment guides. Press Escape to deselect. Focus the resize handle and use arrow keys to resize.</p>\n        <p id="placement-keyboard-help" className="visually-hidden">Select a signature and use arrow keys to move it. Hold Shift for larger movements. Focus the resize handle and use arrow keys to resize.</p>
+        <p id="placement-keyboard-help" className="visually-hidden">Select a signature and use arrow keys to move it. Hold Shift for larger movements. Hold Alt while moving to snap to alignment guides. Press Escape to deselect. Focus the resize handle and use arrow keys to resize.</p>
+        <p id="placement-keyboard-help" className="visually-hidden">Select a signature and use arrow keys to move it. Hold Shift for larger movements. Focus the resize handle and use arrow keys to resize.</p>
         <div className="document-toolbar">
           <div className="toolbar-title"><span className="step-number">03</span><div><h2>Place your signature</h2>
             <p>{placements.length ? placements.length + ' placement(s) · drag to move · corner handle to resize' : 'Add your signature to any page below.'}</p></div></div>
@@ -433,7 +435,8 @@ function App() {
               placements={placements.filter((item) => item.pageIndex === i)} signatureData={signatureData}
               imageAspectRatio={imageAspectRatio} onAddSignature={addSignatureToPage}
               onPageDimensions={(pageIndex, width, height) => setPageAspectRatios((current) => ({ ...current, [pageIndex]: width / height }))}
-              onChangePlacement={updatePlacement} selectedPlacementId={selectedPlacementId} onSelectPlacement={selectPlacement}\n              onRemovePlacement={removePlacement} />)}
+              onChangePlacement={updatePlacement} selectedPlacementId={selectedPlacementId} onSelectPlacement={selectPlacement}
+              onRemovePlacement={removePlacement} />)}
           </div>
         </> : <div className="empty-document"><FileText size={30} /><strong>{busy ? 'Preparing your document…' : 'Your PDF preview will appear here'}</strong>
           <span>Choose a PDF to see every page and place signatures directly on the document.</span></div>}
