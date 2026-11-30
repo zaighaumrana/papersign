@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { CheckCircle2, Download, FileSignature, FileText, LockKeyhole, Minus, PenLine, Plus, ShieldCheck, Trash2, Upload, ZoomIn, ZoomOut } from 'lucide-react'
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
+import { pdfTaskQueue } from './lib/task-queue'
 import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import SignaturePad from 'signature_pad'
 import { clampPlacement, getSignatureHeightRatio, toPdfImageRect } from './lib/pdf-placement'
@@ -57,41 +58,108 @@ function SignaturePlacement({ placement, pageAspectRatio, imageAspectRatio, sign
   )
 }
 
-function PdfPage({ page, pageNumber, zoom, placements, signatureData, imageAspectRatio, onAddSignature, onChangePlacement, onRemovePlacement }: {
-  page: PDFPageProxy; pageNumber: number; zoom: number; placements: Placement[]; signatureData: string; imageAspectRatio: number
+function PdfPage({ document, pageNumber, zoom, placements, signatureData, imageAspectRatio, onAddSignature, onChangePlacement, onRemovePlacement, onPageDimensions }: {
+  document: PDFDocumentProxy; pageNumber: number; zoom: number; placements: Placement[]; signatureData: string; imageAspectRatio: number
   onAddSignature: (pageIndex: number, pageWidth: number, pageHeight: number) => void
   onChangePlacement: (placement: Placement) => void; onRemovePlacement: (id: string) => void
+  onPageDimensions: (pageIndex: number, width: number, height: number) => void
 }) {
+  const articleRef = useRef<HTMLElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const [nearViewport, setNearViewport] = useState(false)
+  const [page, setPage] = useState<PDFPageProxy | null>(null)
   const [aspectRatio, setAspectRatio] = useState(1 / 1.414)
+  const [pageError, setPageError] = useState('')
+
+  useEffect(() => {
+    const article = articleRef.current
+    if (!article) return
+    if (!('IntersectionObserver' in window)) {
+      setNearViewport(true)
+      return
+    }
+    const root = article.closest('.pdf-document-viewer')
+    const observer = new IntersectionObserver((entries) => {
+      setNearViewport(entries.some((entry) => entry.isIntersecting))
+    }, { root, rootMargin: '900px 0px', threshold: 0 })
+    observer.observe(article)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    if (!nearViewport) {
+      setPage(null)
+      return
+    }
+    const controller = new AbortController()
+    setPageError('')
+    void pdfTaskQueue.run(() => document.getPage(pageNumber), controller.signal)
+      .then((loadedPage) => {
+        if (controller.signal.aborted) return
+        const base = loadedPage.getViewport({ scale: 1 })
+        setAspectRatio(base.width / base.height)
+        onPageDimensions(pageNumber - 1, base.width, base.height)
+        setPage(loadedPage)
+      })
+      .catch((cause: unknown) => {
+        if (cause instanceof Error && cause.name === 'AbortError') return
+        setPageError(cause instanceof Error ? cause.message : 'This page could not be loaded.')
+      })
+    return () => {
+      controller.abort()
+      setPage(null)
+    }
+  }, [document, pageNumber, nearViewport])
+
   useEffect(() => {
     const canvas = canvasRef.current
-    const context = canvas?.getContext('2d')
-    if (!canvas || !context) return
+    if (!page || !canvas) return
+    const context = canvas.getContext('2d')
+    if (!context) {
+      setPageError('Your browser could not create a PDF preview canvas.')
+      return
+    }
     const base = page.getViewport({ scale: 1 })
     const viewport = page.getViewport({ scale: Math.min(1.35, 860 / base.width) * zoom })
-    canvas.width = Math.ceil(viewport.width)
-    canvas.height = Math.ceil(viewport.height)
-    setAspectRatio(viewport.width / viewport.height)
-    const task = page.render({ canvasContext: context, viewport })
-    task.promise.catch((cause: unknown) => {
-      if (!(cause instanceof Error) || cause.name !== 'RenderingCancelledException') console.error('PDF page rendering failed', cause)
+    const outputScale = Math.min(window.devicePixelRatio || 1, 2)
+    canvas.width = Math.ceil(viewport.width * outputScale)
+    canvas.height = Math.ceil(viewport.height * outputScale)
+    context.setTransform(outputScale, 0, 0, outputScale, 0, 0)
+    const controller = new AbortController()
+    let renderTask: ReturnType<PDFPageProxy['render']> | null = null
+    void pdfTaskQueue.run(() => {
+      if (controller.signal.aborted) throw Object.assign(new Error('Rendering cancelled.'), { name: 'AbortError' })
+      renderTask = page.render({ canvasContext: context, viewport })
+      return renderTask.promise
+    }, controller.signal).catch((cause: unknown) => {
+      if (cause instanceof Error && (cause.name === 'AbortError' || cause.name === 'RenderingCancelledException')) return
+      setPageError(cause instanceof Error ? cause.message : 'This page could not be rendered.')
     })
-    return () => task.cancel()
+    return () => {
+      controller.abort()
+      renderTask?.cancel()
+      canvas.width = 0
+      canvas.height = 0
+    }
   }, [page, zoom])
-  const base = page.getViewport({ scale: 1 })
+
+  const base = page?.getViewport({ scale: 1 })
   return (
-    <article className="pdf-page-card" id={'pdf-page-' + pageNumber}>
+    <article className="pdf-page-card" id={'pdf-page-' + pageNumber} ref={articleRef}>
       <div className="pdf-page-heading"><span>Page {pageNumber}</span>
-        <button type="button" className="add-signature-button" onClick={() => onAddSignature(pageNumber - 1, base.width, base.height)} disabled={!signatureData}>
+        <button type="button" className="add-signature-button" onClick={() => base && onAddSignature(pageNumber - 1, base.width, base.height)} disabled={!signatureData || !base}>
           <Plus size={14} /> Add signature
         </button>
       </div>
       <div className="pdf-page-stage">
         <div className="page-canvas-wrap" style={{ aspectRatio, width: (zoom * 100) + '%', maxWidth: zoom <= 1 ? '860px' : 'none' }}>
-          <canvas ref={canvasRef} aria-label={'PDF page ' + pageNumber + ' preview'} />
-          {placements.map((item) => <SignaturePlacement key={item.id} placement={item} pageAspectRatio={base.width / base.height}
-            imageAspectRatio={imageAspectRatio} signatureData={signatureData} onChange={onChangePlacement} onRemove={onRemovePlacement} />)}
+          {page ? <>
+            <canvas ref={canvasRef} aria-label={'PDF page ' + pageNumber + ' preview'} />
+            {placements.map((item) => <SignaturePlacement key={item.id} placement={item} pageAspectRatio={base ? base.width / base.height : aspectRatio}
+              imageAspectRatio={imageAspectRatio} signatureData={signatureData} onChange={onChangePlacement} onRemove={onRemovePlacement} />)}
+          </> : <div className="page-render-placeholder" role="status" aria-live="polite">
+            {pageError ? <><strong>Page {pageNumber} unavailable</strong><span>{pageError}</span></> : <span>{nearViewport ? 'Loading page…' : 'Page preview loads as you scroll'}</span>}
+          </div>}
         </div>
       </div>
     </article>
@@ -104,7 +172,8 @@ function App() {
   const [pdfFile, setPdfFile] = useState<File | null>(null)
   const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null)
   const [pdfDocument, setPdfDocument] = useState<PDFDocumentProxy | null>(null)
-  const [pages, setPages] = useState<PDFPageProxy[]>([])
+  const [pageCount, setPageCount] = useState(0)
+  const [pageAspectRatios, setPageAspectRatios] = useState<Record<number, number>>({})
   const [placements, setPlacements] = useState<Placement[]>([])
   const [hasSignature, setHasSignature] = useState(false)
   const [signatureData, setSignatureData] = useState('')
@@ -154,22 +223,19 @@ function App() {
     event.target.value = ''
     if (!file) return
     setError(''); setBusy(true); setMessage('Opening and rendering your PDF…')
-    setPlacements([]); setPages([]); setPdfDocument(null)
+    setPlacements([]); setPageCount(0); setPageAspectRatios({}); setPdfDocument(null)
     try {
       if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) throw new Error('Please choose a PDF file.')
       const bytes = new Uint8Array(await file.arrayBuffer())
-      const { PDFDocument } = await import('pdf-lib')
-      const validated = await PDFDocument.load(bytes)
-      if (!validated.getPageCount()) throw new Error('This PDF does not contain any pages.')
       const pdfjsLib = await import('pdfjs-dist')
       pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorker
       const loadingTask = pdfjsLib.getDocument({ data: bytes.slice() })
       const documentProxy = await loadingTask.promise
-      const loadedPages = await Promise.all(Array.from({ length: documentProxy.numPages }, (_, i) => documentProxy.getPage(i + 1)))
-      setPdfBytes(bytes); setPdfFile(file); setPdfDocument(documentProxy); setPages(loadedPages)
-      setMessage('PDF ready. ' + loadedPages.length + ' pages loaded. Draw a signature, then add it to a page.')
+      if (!documentProxy.numPages) throw new Error('This PDF does not contain any pages.')
+      setPdfBytes(bytes); setPdfFile(file); setPdfDocument(documentProxy); setPageCount(documentProxy.numPages)
+      setMessage('PDF ready. ' + documentProxy.numPages + ' pages. Pages load as you scroll. Draw a signature, then add it to a page.')
     } catch (cause) {
-      setPdfBytes(null); setPdfFile(null); setPdfDocument(null); setPages([])
+      setPdfBytes(null); setPdfFile(null); setPdfDocument(null); setPageCount(0); setPageAspectRatios({})
       setError(cause instanceof Error ? cause.message : 'We could not read this PDF.')
       setMessage('Choose another PDF to continue.')
     } finally { setBusy(false) }
@@ -191,10 +257,9 @@ function App() {
   }
 
   const updatePlacement = (next: Placement) => {
-    const page = pages[next.pageIndex]
-    if (!page) return
-    const view = page.getViewport({ scale: 1 })
-    setPlacements((current) => current.map((item) => item.id === next.id ? clampPlacement(next, view.width / view.height, imageAspectRatio) : item))
+    const aspectRatio = pageAspectRatios[next.pageIndex]
+    if (!aspectRatio) return
+    setPlacements((current) => current.map((item) => item.id === next.id ? clampPlacement(next, aspectRatio, imageAspectRatio) : item))
   }
 
   const goToPage = (number: number) => document.getElementById('pdf-page-' + number)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -210,11 +275,17 @@ function App() {
       const output = await PDFDocument.load(pdfBytes)
       const image = await output.embedPng(signatureData)
       const outputPages = output.getPages()
+      if (!pdfDocument) throw new Error('The PDF is no longer available. Please reopen it and try again.')
+      const pageIndexes = [...new Set(placements.map((item) => item.pageIndex))]
+      const loadedPdfPages = await Promise.all(pageIndexes.map(async (index) => [index, await pdfDocument.getPage(index + 1)] as const))
+      const pdfPageMap = new Map(loadedPdfPages)
       for (const item of placements) {
         const page = outputPages[item.pageIndex]
         if (page) {
-          const viewport = pages[item.pageIndex].getViewport({ scale: 1 })
-          page.drawImage(image, { ...toPdfImageRect(item, viewport, imageAspectRatio), rotate: degrees(-pages[item.pageIndex].rotate) })
+          const pdfPage = pdfPageMap.get(item.pageIndex)
+          if (!pdfPage) throw new Error('A page required for export could not be loaded.')
+          const viewport = pdfPage.getViewport({ scale: 1 })
+          page.drawImage(image, { ...toPdfImageRect(item, viewport, imageAspectRatio), rotate: degrees(-pdfPage.rotate) })
         }
       }
       const bytes = await output.save()
@@ -250,7 +321,7 @@ function App() {
             <input type="file" accept="application/pdf,.pdf" onChange={handlePdfUpload} disabled={busy} />
           </label>
         </div>
-        {pdfFile && <div className="document-meta"><FileText size={17} /><div><strong>{pdfFile.name}</strong><small>{formatFileSize(pdfFile.size)} · {pages.length} pages</small></div><CheckCircle2 size={18} className="success-icon" /></div>}
+        {pdfFile && <div className="document-meta"><FileText size={17} /><div><strong>{pdfFile.name}</strong><small>{formatFileSize(pdfFile.size)} · {pageCount} pages</small></div><CheckCircle2 size={18} className="success-icon" /></div>}
         <div className="signature-studio">
           <div className="studio-copy">
             <div className="step-heading"><span className="step-number">02</span><div><h2>Create your signature</h2><p>Draw once, then place it on any page.</p></div></div>
@@ -273,19 +344,20 @@ function App() {
             <button type="button" aria-label="Zoom in" onClick={() => setZoom((v) => Math.min(1.5, Number((v + 0.1).toFixed(2))))} disabled={!pdfDocument || zoom >= 1.5}><ZoomIn size={16} /></button>
           </div>
         </div>
-        {pages.length ? <>
+        {pageCount ? <>
           <nav className="page-navigation" aria-label="Jump to page"><span>Pages</span>
-            {pages.map((_, i) => <button type="button" key={i} onClick={() => goToPage(i + 1)}>{i + 1}</button>)}
+            {Array.from({ length: pageCount }, (_, i) => <button type="button" key={i} onClick={() => goToPage(i + 1)}>{i + 1}</button>)}
           </nav>
           <div className="pdf-document-viewer">
-            {pages.map((page, i) => <PdfPage key={i} page={page} pageNumber={i + 1} zoom={zoom}
+            {Array.from({ length: pageCount }, (_, i) => <PdfPage key={i} document={pdfDocument!} pageNumber={i + 1} zoom={zoom}
               placements={placements.filter((item) => item.pageIndex === i)} signatureData={signatureData}
               imageAspectRatio={imageAspectRatio} onAddSignature={addSignatureToPage}
+              onPageDimensions={(pageIndex, width, height) => setPageAspectRatios((current) => ({ ...current, [pageIndex]: width / height }))}
               onChangePlacement={updatePlacement} onRemovePlacement={(id) => setPlacements((items) => items.filter((item) => item.id !== id))} />)}
           </div>
         </> : <div className="empty-document"><FileText size={30} /><strong>{busy ? 'Preparing your document…' : 'Your PDF preview will appear here'}</strong>
           <span>Choose a PDF to see every page and place signatures directly on the document.</span></div>}
-        <div className="export-row"><div className="export-summary"><strong>{placements.length} signature {placements.length === 1 ? 'placement' : 'placements'}</strong><small>{pages.length ? pages.length + ' document pages' : 'No document loaded'}</small></div>
+        <div className="export-row"><div className="export-summary"><strong>{placements.length} signature {placements.length === 1 ? 'placement' : 'placements'}</strong><small>{pageCount ? pageCount + ' document pages' : 'No document loaded'}</small></div>
           <button type="button" className="export-button" onClick={exportSignedPdf} disabled={!pdfBytes || !placements.length || busy}><Download size={18} /> {busy ? 'Please wait…' : 'Download signed PDF'}</button>
         </div>
         <p className={'status-message' + (error ? ' is-error' : '')} role="status" aria-live="polite">{error || message}</p>
