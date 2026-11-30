@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { clampPlacement } from './pdf-placement'
 import {
   KEYBOARD_MOVE_STEP,
+  POINTER_DRAG_THRESHOLD,
   KEYBOARD_RESIZE_STEP,
   movePlacementByKeyboard,
   resizePlacementByKeyboard,
@@ -13,6 +14,9 @@ const imageAspect = 2
 const initial = { x: 0.2, y: 0.2, width: 0.2 }
 
 describe('placement interaction geometry', () => {
+  it('uses a small intentional pointer movement threshold', () => {
+    expect(POINTER_DRAG_THRESHOLD).toBe(4)
+  })
   it('snaps a placement edge to the page centre and reports the guide', () => {
     const result = snapPlacement({ ...initial, x: 0.298 }, pageAspect, imageAspect, [], 0.008, true)
     expect(result.placement.x).toBeCloseTo(0.3)
